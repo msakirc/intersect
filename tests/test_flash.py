@@ -92,7 +92,7 @@ async def test_flash_routes_preempt_to_mechanical_lane(
     monkeypatch.setattr(flash_mod, "PHASE2_PREEMPT_ENABLED", True)
     patch_yalayut([fake_artifact(
         artifact_id=18, kind="shell_recipe", mechanizable=True, vet_tier=0,
-        score=1.0, name="cc-pypackage",
+        score=1.0, relevance=0.09, name="cc-pypackage",
         inputs_schema={},  # non-parametric → fully bound trivially
     )])
     out = await do_flash(sample_task)

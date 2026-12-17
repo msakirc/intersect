@@ -23,9 +23,21 @@ def test_below_theta_min_dropped(fake_artifact):
 def test_t0_mechanizable_shell_recipe_high_conf_is_preempt(fake_artifact):
     art = fake_artifact(
         vet_tier=0, kind="shell_recipe", mechanizable=True,
-        artifact_type="skill",
+        artifact_type="skill", relevance=0.09,
     )
     assert exposure.classify(art, confidence=0.90) == "preempt"
+
+
+@pytest.mark.parametrize("relevance", [None, 0.0, 0.05, 0.069])
+def test_preempt_needs_clear_relevance(fake_artifact, relevance):
+    """High raw-cosine confidence alone must not preempt: e5 cosines sit at
+    ~0.75-0.86 for unrelated pairs. Unknown or weak relevance downgrades the
+    recipe to inject instead of replacing the agent task."""
+    art = fake_artifact(
+        vet_tier=0, kind="shell_recipe", mechanizable=True,
+        artifact_type="skill", relevance=relevance,
+    )
+    assert exposure.classify(art, confidence=0.95) == "inject"
 
 
 def test_t1_shell_recipe_never_preempt(fake_artifact):

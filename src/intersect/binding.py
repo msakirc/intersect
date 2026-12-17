@@ -140,19 +140,41 @@ async def lookup_bind_cache(artifact, task_ctx: dict) -> dict | None:
 
 
 async def write_bind_cache(artifact, task_ctx: dict, bound_args: dict) -> None:
-    """Persist a freshly-bound arg set for future cache hits."""
+    """Persist a freshly-bound arg set for future cache hits.
+
+    One row per (manifest, bound args): a recurring task re-binds to the same
+    args on every dispatch, and appending each time grew the cache without
+    bound (342k duplicate rows, ~1 GB of embeddings, in prod by 2026-12-15) —
+    which lookup_bind_cache then scans row by row. An existing entry is only
+    touched; no embedding is computed for it.
+    """
     try:
         from dabidabi import get_db
         db = await get_db()
-        emb = await _embed_ctx(task_ctx)
         manifest_id = getattr(artifact, "artifact_id", None)
+        args_json = json.dumps(bound_args, ensure_ascii=False)
+        cur = await db.execute(
+            "SELECT id FROM yalayut_bind_cache "
+            "WHERE manifest_id = ? AND bound_args_json = ? LIMIT 1",
+            (manifest_id, args_json),
+        )
+        row = await cur.fetchone()
+        await cur.close()
+        if row is not None:
+            await db.execute(
+                "UPDATE yalayut_bind_cache SET last_used_at = datetime('now') "
+                "WHERE id = ?",
+                (row[0],),
+            )
+            await db.commit()
+            return
+        emb = await _embed_ctx(task_ctx)
         await db.execute(
             "INSERT INTO yalayut_bind_cache "
             "(manifest_id, ctx_embedding, bound_args_json, hit_count, "
             " created_at, last_used_at) "
             "VALUES (?, ?, ?, 0, datetime('now'), datetime('now'))",
-            (manifest_id, emb,
-             json.dumps(bound_args, ensure_ascii=False)),
+            (manifest_id, emb, args_json),
         )
         await db.commit()
     except Exception as exc:

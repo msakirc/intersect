@@ -102,6 +102,32 @@ async def test_bind_cache_roundtrip(intersect_db, fake_artifact):
     assert hit == {"project_name": "x"}
 
 
+@_needs_kutai_app
+@pytest.mark.asyncio
+async def test_bind_cache_write_dedupes_same_bound_args(intersect_db, fake_artifact):
+    """One row per (manifest, bound args). The writer used to INSERT on every
+    complete static bind — a recurring task re-bound to the same args each
+    dispatch, so prod grew 342k rows (~1 GB of ctx embeddings) of duplicates,
+    and lookup_bind_cache scans every row of a manifest in Python."""
+    from dabidabi import get_db
+
+    art = fake_artifact(artifact_id=78, kind="shell_recipe",
+                        inputs_schema={"project_name": {"type": "string"}})
+    for i in range(3):
+        await binding.write_bind_cache(
+            art, {"task": {"id": i, "title": "same"}}, {"project_name": "p"})
+    await binding.write_bind_cache(
+        art, {"task": {"title": "other"}}, {"project_name": "q"})
+
+    db = await get_db()
+    cur = await db.execute(
+        "SELECT bound_args_json, COUNT(*) FROM yalayut_bind_cache "
+        "WHERE manifest_id = 78 GROUP BY bound_args_json ORDER BY 1")
+    rows = [tuple(r) for r in await cur.fetchall()]
+    await cur.close()
+    assert rows == [('{"project_name": "p"}', 1), ('{"project_name": "q"}', 1)]
+
+
 # ---------------------------------------------------------------------------
 # P2-4 regression: Cause 1 — seed manifests use task.payload.* convention
 # ---------------------------------------------------------------------------
@@ -227,7 +253,7 @@ async def test_flash_preempts_bound_seed_recipe(
 
     art = fake_artifact(
         artifact_id=42, kind="shell_recipe", mechanizable=True,
-        vet_tier=0, score=1.0, name="cc-pypackage",
+        vet_tier=0, score=1.0, relevance=0.09, name="cc-pypackage",
         inputs_schema={
             "project_name": {
                 "type": "string",

@@ -20,6 +20,16 @@ THETA_INJECT: float = 0.55
 THETA_TOOL: float = 0.45
 THETA_MIN: float = 0.30
 
+# Preempt also needs the match to stand out from the catalog (yalayut
+# Artifact.relevance: cosine margin over the query's catalog median).
+# confidence is raw cosine × trust, and e5 cosines sit at ~0.75-0.86 for
+# unrelated pairs, so θ_preempt alone admits weak matches — and preempt
+# REPLACES the agent task with a shell recipe. 0.07 is above the best
+# margin of every one of 400 real task texts in the 2026-12-16 calibration
+# (max 0.064). Unknown relevance (catalog too small to baseline) never
+# preempts. A miss only downgrades to inject.
+PREEMPT_MIN_RELEVANCE: float = 0.07
+
 # Artifact types / kinds that are callable (tool exposure).
 _CALLABLE_TYPES = frozenset({"api", "mcp"})
 # Skill kinds that are mechanizable recipe shapes.
@@ -46,12 +56,15 @@ def classify(artifact, *, confidence: float) -> str:
     kind = getattr(artifact, "kind", None)
     mechanizable = bool(getattr(artifact, "mechanizable", False))
 
-    # preempt — T0 only, mechanizable recipe, high confidence.
+    # preempt — T0 only, mechanizable recipe, high confidence, clear match.
+    relevance = getattr(artifact, "relevance", None)
     if (tier == 0
             and artifact_type == "skill"
             and kind in _RECIPE_KINDS
             and mechanizable
-            and confidence >= THETA_PREEMPT):
+            and confidence >= THETA_PREEMPT
+            and relevance is not None
+            and relevance >= PREEMPT_MIN_RELEVANCE):
         return "preempt"
 
     # tool — callable artifacts (api verbs, mcp tools).

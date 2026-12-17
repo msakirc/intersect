@@ -22,6 +22,7 @@ class FakeArtifact:
         owner="anthropics", vet_tier=0, score=0.9, mechanizable=False,
         applies_to="execution", intent_keywords=None, inputs_schema=None,
         body_excerpt="PDF skill body text", env_status="ready",
+        relevance=None,
     ):
         self.artifact_id = artifact_id
         self.artifact_type = artifact_type
@@ -37,6 +38,7 @@ class FakeArtifact:
         self.inputs_schema = inputs_schema or {}
         self.body_excerpt = body_excerpt
         self.env_status = env_status
+        self.relevance = relevance
 
 
 @pytest.fixture
